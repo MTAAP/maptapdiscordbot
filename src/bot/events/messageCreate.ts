@@ -2,8 +2,36 @@ import { Message, TextChannel } from 'discord.js';
 import { config } from '../../config';
 import { parseMapTapMessage, normalizeGameDate } from '../../services/scoreParser';
 import { insertScore, getCurrentTopScore, insertRecord } from '../../database/queries';
-import { areRecordAnnouncementsReady } from '../../services/channelImport';
+import { getKrillionTopScores, insertKrillionScores } from '../../database/krillionQueries';
+import { areKrillionAnnouncementsReady, areRecordAnnouncementsReady } from '../../services/channelImport';
+import { parseKrillionMessage } from '../../services/krillion';
 import { ensureChallengeSyncedForDate } from '../../services/challengeSync';
+
+async function recordKrillionScore(message: Message): Promise<void> {
+    const parsed = parseKrillionMessage(message.content ?? '', message.createdAt);
+    if (!parsed) return;
+
+    const [previousBest] = getKrillionTopScores(1);
+    const { imported } = insertKrillionScores([
+        { userId: message.author.id, username: message.author.username, messageId: message.id, ...parsed },
+    ]);
+    if (imported === 0) return;
+
+    if (areKrillionAnnouncementsReady() && previousBest && parsed.score > previousBest.score) {
+        await (message.channel as TextChannel)
+            .send({
+                content: `🦐 **NEW KRILLION RECORD!** <@${message.author.id}> just set a new all-time high score of **${parsed.score}** points! (previous: ${previousBest.score} by ${previousBest.username})`,
+                allowedMentions: { users: [message.author.id], parse: [] },
+            })
+            .catch(sendErr => {
+                console.error('Failed to send Krillion record announcement:', sendErr);
+            });
+    }
+
+    await message.react('🦐').catch(reactErr => {
+        console.warn('Failed to react to Krillion message:', reactErr);
+    });
+}
 
 export async function handleMessage(message: Message): Promise<void> {
     try {
@@ -12,6 +40,8 @@ export async function handleMessage(message: Message): Promise<void> {
 
         // Only process messages in the configured channel
         if (message.channelId !== config.discord.channelId) return;
+
+        await recordKrillionScore(message);
 
         // Try to parse as MapTap score
         const parsed = parseMapTapMessage(message.content ?? '');

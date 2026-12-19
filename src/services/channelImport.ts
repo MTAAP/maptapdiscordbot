@@ -9,10 +9,13 @@ import {
     ScoreBatchInput,
     setMetaValue,
 } from '../database/queries';
+import { insertKrillionScores, type KrillionScoreInput } from '../database/krillionQueries';
+import { KRILLION_EPOCH_MS, parseKrillionMessage } from './krillion';
 import { normalizeGameDate, parseMapTapMessage } from './scoreParser';
 
 export const DEFAULT_IMPORT_CUTOFF_MS = Date.UTC(2024, 0, 1);
 const INITIAL_BACKFILL_META_KEY = 'initial_backfill_complete';
+const KRILLION_BACKFILL_META_KEY = 'krillion_backfill_complete';
 
 let activeImport = false;
 let initialBackfillRunning = false;
@@ -34,6 +37,10 @@ export function isInitialBackfillRunning(): boolean {
 
 export function areRecordAnnouncementsReady(): boolean {
     return !initialBackfillRunning && getMetaValue(INITIAL_BACKFILL_META_KEY) === '1';
+}
+
+export function areKrillionAnnouncementsReady(): boolean {
+    return !initialBackfillRunning && getMetaValue(KRILLION_BACKFILL_META_KEY) === '1';
 }
 
 export interface ChannelImportResult {
@@ -63,6 +70,7 @@ export async function importChannelHistory(
         }
 
         const cutoffMs = options.stopBeforeTimestampMs ?? DEFAULT_IMPORT_CUTOFF_MS;
+        let krillionImported = 0;
         let imported = 0;
         let skipped = 0;
         let totalProcessed = 0;
@@ -85,6 +93,7 @@ export async function importChannelHistory(
 
             let reachedCutoff = false;
             const pageRows: ScoreBatchInput[] = [];
+            const krillionRows: KrillionScoreInput[] = [];
 
             for (const message of messages.values()) {
                 if (message.createdTimestamp < cutoffMs) {
@@ -94,6 +103,16 @@ export async function importChannelHistory(
 
                 totalProcessed++;
                 if (message.author.bot) continue;
+
+                const krillion = parseKrillionMessage(message.content, message.createdAt);
+                if (krillion) {
+                    krillionRows.push({
+                        userId: message.author.id,
+                        username: message.author.username,
+                        messageId: message.id,
+                        ...krillion,
+                    });
+                }
 
                 const parsed = parseMapTapMessage(message.content);
                 if (!parsed) continue;
@@ -117,6 +136,11 @@ export async function importChannelHistory(
                 skipped += batchResult.skipped;
             }
 
+            const krillionResult = insertKrillionScores(krillionRows);
+            krillionImported += krillionResult.imported;
+            imported += krillionResult.imported;
+            skipped += krillionResult.skipped;
+
             if (reachedCutoff) {
                 break;
             }
@@ -134,8 +158,14 @@ export async function importChannelHistory(
         if (cutoffMs <= DEFAULT_IMPORT_CUTOFF_MS) {
             setMetaValue(INITIAL_BACKFILL_META_KEY, '1');
         }
+        if (cutoffMs <= KRILLION_EPOCH_MS) {
+            setMetaValue(KRILLION_BACKFILL_META_KEY, '1');
+        }
         ensureBaselineTopRecord();
         checkpointDatabase();
+        console.log(
+            `Imported history from #${channel.name}: maptap=${imported - krillionImported} krillion=${krillionImported}`
+        );
 
         return { totalProcessed, imported, skipped };
     } finally {
@@ -143,36 +173,30 @@ export async function importChannelHistory(
     }
 }
 
-export async function backfillIfDatabaseEmpty(client: Client): Promise<void> {
-    const existingCount = getScoreCount();
-    const completedFlag = getMetaValue(INITIAL_BACKFILL_META_KEY);
-    if (completedFlag === '1' && existingCount > 0) {
+export async function backfillMissingHistory(client: Client): Promise<void> {
+    const needsMapTap = getScoreCount() === 0 || getMetaValue(INITIAL_BACKFILL_META_KEY) !== '1';
+    const needsKrillion = getMetaValue(KRILLION_BACKFILL_META_KEY) !== '1';
+    if (!needsMapTap && !needsKrillion) {
         ensureBaselineTopRecord();
-        console.log(`Initial backfill already marked complete (${existingCount} score(s)); skipping.`);
+        console.log('History backfill already complete; skipping.');
         return;
     }
 
-    console.log(
-        existingCount === 0
-            ? 'Database is empty; starting initial channel backfill from Discord history...'
-            : `Database has ${existingCount} score(s) without completion marker; verifying channel backfill...`
-    );
+    console.log(`Starting channel history backfill (maptap=${needsMapTap}, krillion=${needsKrillion})...`);
 
     initialBackfillRunning = true;
     try {
         const result = await importChannelHistory(client, {
-            stopBeforeTimestampMs: DEFAULT_IMPORT_CUTOFF_MS,
+            stopBeforeTimestampMs: needsMapTap ? DEFAULT_IMPORT_CUTOFF_MS : KRILLION_EPOCH_MS,
             onProgress: ({ totalProcessed, imported }) => {
                 console.log(`Backfill progress: scanned=${totalProcessed} imported=${imported}`);
             },
         });
-        setMetaValue(INITIAL_BACKFILL_META_KEY, '1');
-        checkpointDatabase();
         console.log(
-            `Initial channel backfill complete: scanned=${result.totalProcessed} imported=${result.imported} skipped=${result.skipped}`
+            `Channel backfill complete: scanned=${result.totalProcessed} imported=${result.imported} skipped=${result.skipped}`
         );
     } catch (error) {
-        console.error('Initial channel backfill failed:', error);
+        console.error('Channel history backfill failed:', error);
     } finally {
         initialBackfillRunning = false;
     }

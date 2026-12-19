@@ -3,11 +3,12 @@ import { Events } from 'discord.js';
 import { checkpointDatabase, db, initializeDatabase } from './database';
 import { startBot } from './bot/client';
 import { syncGuildCommands } from './deploy-commands';
-import { backfillIfDatabaseEmpty } from './services/channelImport';
+import { backfillMissingHistory } from './services/channelImport';
 import { syncMissingChallenges } from './services/challengeSync';
 import { shutdownLlmPlayer } from './services/llmPlayer';
 import {
     startDailyScheduler,
+    startKrillionSchedulers,
     startLlmPlayerScheduler,
     startWeeklyScheduler,
 } from './services/scheduler';
@@ -19,7 +20,7 @@ function writeHeartbeat(): void {
 }
 
 async function main(): Promise<void> {
-    console.log('Starting Mappy - MapTap Score Tracker');
+    console.log('Starting Mappy - MapTap and Krillion Score Tracker');
 
     initializeDatabase();
     await syncGuildCommands();
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
     }, 30_000);
     heartbeatTimer.unref();
 
-    await backfillIfDatabaseEmpty(client);
+    await backfillMissingHistory(client);
     const challengeSync = await syncMissingChallenges();
     if (challengeSync.attempted > 0) {
         console.log(
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
 
     startDailyScheduler(client);
     startWeeklyScheduler(client);
+    startKrillionSchedulers(client);
     startLlmPlayerScheduler();
 
     let shuttingDown = false;

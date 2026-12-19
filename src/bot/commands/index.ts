@@ -17,10 +17,17 @@ import { handleWeekly } from './weekly';
 import { handleRegion, handleRegionAutocomplete } from './region';
 import { handlePassport } from './passport';
 import { handleLlm } from './llm';
+import {
+    handleKrillionDaily,
+    handleKrillionLeaderboard,
+    handleKrillionStats,
+    handleKrillionWeekly,
+    krillionCommand,
+} from './krillion';
 
 type CommandHandler = (interaction: ChatInputCommandInteraction) => Promise<void>;
 
-const commands: Map<string, CommandHandler> = new Map([
+const maptapHandlers: Map<string, CommandHandler> = new Map([
     ['daily', handleDaily],
     ['leaderboard', handleLeaderboard],
     ['stats', handleStats],
@@ -36,6 +43,18 @@ const commands: Map<string, CommandHandler> = new Map([
     ['llm', handleLlm],
 ]);
 
+const krillionHandlers: Map<string, CommandHandler> = new Map([
+    ['daily', handleKrillionDaily],
+    ['weekly', handleKrillionWeekly],
+    ['leaderboard', handleKrillionLeaderboard],
+    ['stats', handleKrillionStats],
+]);
+
+const commands = new Map([
+    ['maptap', maptapHandlers],
+    ['krillion', krillionHandlers],
+]);
+
 export async function handleInteraction(interaction: Interaction): Promise<void> {
     if (typeof interaction.isAutocomplete === 'function' && interaction.isAutocomplete()) {
         if (interaction.commandName !== 'maptap') return;
@@ -49,11 +68,11 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
 
     if (!interaction.isChatInputCommand()) return;
 
-    // All maptap commands are subcommands of /maptap
-    if (interaction.commandName !== 'maptap') return;
+    const handlers = commands.get(interaction.commandName);
+    if (!handlers) return;
 
     const subcommand = interaction.options.getSubcommand();
-    const handler = commands.get(subcommand);
+    const handler = handlers.get(subcommand);
 
     if (handler) {
         try {
@@ -162,5 +181,5 @@ export function getCommandData(): RESTPostAPIChatInputApplicationCommandsJSONBod
                 )
         );
 
-    return [maptapCommand.toJSON()];
+    return [maptapCommand.toJSON(), krillionCommand.toJSON()];
 }

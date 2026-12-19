@@ -85,6 +85,20 @@ export function initializeDatabase(): void {
             started_at TEXT NOT NULL,
             completed_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS krillion_scores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            username TEXT NOT NULL,
+            dive_number INTEGER NOT NULL,
+            score INTEGER NOT NULL,
+            tiers TEXT NOT NULL,
+            message_id TEXT UNIQUE NOT NULL,
+            recorded_at TEXT NOT NULL,
+            UNIQUE(user_id, dive_number)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_krillion_scores_dive ON krillion_scores(dive_number);
     `);
 }
 

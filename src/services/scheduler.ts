@@ -1,6 +1,6 @@
 import fs from 'fs';
 import cron from 'node-cron';
-import { AttachmentBuilder, Client, TextChannel } from 'discord.js';
+import { AttachmentBuilder, Client, EmbedBuilder, TextChannel } from 'discord.js';
 import { config } from '../config';
 import {
     getDailyChallengeBreakdown,
@@ -10,9 +10,12 @@ import {
     getRecordsForDate,
     getWeeklyStats,
 } from '../database/queries';
+import { getKrillionAverages, getKrillionScoresForDive } from '../database/krillionQueries';
+import { diveNumberForDate, getCurrentDiveNumber, KRILLION_TIMEZONE } from './krillion';
 import { ensureChallengeSyncedForDate, syncMissingChallenges } from './challengeSync';
 import { isLlmPlayerConfigured, runLlmDailyChallenge } from './llmPlayer';
 import { createDailySummaryEmbed, createWeeklySummaryEmbed } from '../utils/embeds';
+import { createKrillionDailyEmbed, createKrillionWeeklyEmbed } from '../utils/krillionEmbeds';
 import { getLastWeekDateRange, getTodayDate, getYesterdayDate } from '../utils/dates';
 
 export { getLastWeekDateRange, getYesterdayDate };
@@ -166,5 +169,46 @@ export async function postWeeklySummary(client: Client): Promise<void> {
         console.log('Weekly summary posted');
     } catch (error) {
         console.error('Failed to post weekly summary:', error);
+    }
+}
+
+/** Krillion recaps run when a dive closes (midnight New York), not at SUMMARY_HOUR, when it is still open. */
+export function startKrillionSchedulers(client: Client): void {
+    console.log(`Krillion recaps scheduled for 0:00 (Mondays also 0:05 weekly) ${KRILLION_TIMEZONE}`);
+    cron.schedule('0 0 * * *', () => postKrillionDailySummary(client), { timezone: KRILLION_TIMEZONE });
+    cron.schedule('5 0 * * 1', () => postKrillionWeeklySummary(client), { timezone: KRILLION_TIMEZONE });
+}
+
+export async function postKrillionDailySummary(client: Client): Promise<void> {
+    const closedDive = getCurrentDiveNumber() - 1;
+    const scores = getKrillionScoresForDive(closedDive);
+    if (scores.length === 0) {
+        console.log(`No Krillion scores for dive #${closedDive}, skipping summary`);
+        return;
+    }
+    await postKrillionEmbed(client, createKrillionDailyEmbed(closedDive, scores));
+}
+
+export async function postKrillionWeeklySummary(client: Client): Promise<void> {
+    const { startDate, endDate } = getLastWeekDateRange(KRILLION_TIMEZONE);
+    const players = getKrillionAverages(diveNumberForDate(startDate), diveNumberForDate(endDate));
+    if (players.length === 0) {
+        console.log('No Krillion scores last week, skipping summary');
+        return;
+    }
+    await postKrillionEmbed(client, createKrillionWeeklyEmbed(startDate, endDate, players));
+}
+
+async function postKrillionEmbed(client: Client, embed: EmbedBuilder): Promise<void> {
+    try {
+        const channel = await client.channels.fetch(config.discord.summaryChannelId);
+        if (!channel || !(channel instanceof TextChannel)) {
+            console.error('Summary channel not found or not a text channel');
+            return;
+        }
+        await channel.send({ embeds: [embed] });
+        console.log('Krillion summary posted');
+    } catch (error) {
+        console.error('Failed to post Krillion summary:', error);
     }
 }
