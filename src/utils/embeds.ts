@@ -430,7 +430,7 @@ export function createUserStatsEmbed(
         .setTimestamp();
 }
 
-function formatDate(dateStr: string): string {
+export function formatDate(dateStr: string): string {
     // Convert "2026-11-11" to "Nov 11"
     const date = new Date(dateStr + 'T12:00:00Z');
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

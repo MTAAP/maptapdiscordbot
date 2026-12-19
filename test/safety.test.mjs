@@ -442,7 +442,7 @@ test('F14: importChannelHistory enforces single-flight lock, uses cache:false, a
             throw new Error('Transient Discord 503 mid-backfill');
         },
     };
-    await channelImportMod.backfillIfDatabaseEmpty({
+    await channelImportMod.backfillMissingHistory({
         channels: { fetch: async () => partialChannel },
     });
     assert.equal(channelImportMod.areRecordAnnouncementsReady(), false);
