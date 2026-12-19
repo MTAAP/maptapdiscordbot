@@ -103,11 +103,11 @@ npm start
 
 ## Deployment
 
-Pushes to `master` run `.github/workflows/build-and-deploy.yml` on GitHub Actions (`ubuntu-latest`). After `ci.yml` verifies lockfile package ages, typechecks, and runs tests, the workflow publishes the private image `ghcr.io/mtaap/maptapdiscordbot:master` and triggers Coolify's per-app HMAC-signed GitHub webhook on `free-fsn1-01` (`custom_internal_name: maptapdiscordbot`, running as non-root `node` on an isolated bridge network).
+Pushes to `master` run `.github/workflows/build-and-deploy.yml` on GitHub Actions (`ubuntu-latest`). After `ci.yml` verifies lockfile package ages, typechecks, and runs tests, the workflow publishes the private image `ghcr.io/mtaap/maptapdiscordbot:master` and deploys it through Coolify's API to `free-fsn1-01` (`custom_internal_name: maptapdiscordbot`, running as non-root `node` on an isolated bridge network).
 
 GitHub Actions configuration:
 - Variables: `DEPLOY_ENABLED` (`true`), `IMAGE_NAME` (`ghcr.io/mtaap/maptapdiscordbot`), `RUNNER` (`ubuntu-latest`)
-- Secret: `COOLIFY_WEBHOOK_SECRET` (backed up in Infisical EU project `maptapdiscordbot`, environment `prod`, folder `/ci`)
+- Secret: `COOLIFY_DEPLOY_TOKEN`, a Coolify API token with only the `deploy` permission (Coolify ignores manual webhooks for prebuilt-image apps since 4.7.12)
 
 Runtime configuration is synced by Coolify from Infisical EU (`maptapdiscordbot`, environment `prod`, folder `/app`), and SQLite persists on `/data` (`DATABASE_PATH=/data/maptap.db`). On first boot the bot registers guild slash commands, backfills channel history since 2024-01-01, seeds the baseline high-score record, and marks `meta.initial_backfill_complete`. Krillion and RNGdle have their own markers (`meta.krillion_backfill_complete`, `meta.rngdle_backfill_complete`) and are backfilled from 2026-07-16 and 2025-10-22. Daily hot SQLite backups run on `free-fsn1-01` via `maptap-sqlite-backup.timer` (`/var/backups/maptap`, 14-day retention) alongside Hetzner's nightly VM snapshot.
 
