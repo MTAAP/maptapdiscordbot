@@ -24,6 +24,13 @@ import {
     handleKrillionWeekly,
     krillionCommand,
 } from './krillion';
+import {
+    handleRngdleDaily,
+    handleRngdleLeaderboard,
+    handleRngdleStats,
+    handleRngdleWeekly,
+    rngdleCommand,
+} from './rngdle';
 
 type CommandHandler = (interaction: ChatInputCommandInteraction) => Promise<void>;
 
@@ -50,9 +57,17 @@ const krillionHandlers: Map<string, CommandHandler> = new Map([
     ['stats', handleKrillionStats],
 ]);
 
+const rngdleHandlers: Map<string, CommandHandler> = new Map([
+    ['daily', handleRngdleDaily],
+    ['weekly', handleRngdleWeekly],
+    ['leaderboard', handleRngdleLeaderboard],
+    ['stats', handleRngdleStats],
+]);
+
 const commands = new Map([
     ['maptap', maptapHandlers],
     ['krillion', krillionHandlers],
+    ['rngdle', rngdleHandlers],
 ]);
 
 export async function handleInteraction(interaction: Interaction): Promise<void> {
@@ -181,5 +196,5 @@ export function getCommandData(): RESTPostAPIChatInputApplicationCommandsJSONBod
                 )
         );
 
-    return [maptapCommand.toJSON(), krillionCommand.toJSON()];
+    return [maptapCommand.toJSON(), krillionCommand.toJSON(), rngdleCommand.toJSON()];
 }

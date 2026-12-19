@@ -11,11 +11,14 @@ import {
     getWeeklyStats,
 } from '../database/queries';
 import { getKrillionAverages, getKrillionScoresForDive } from '../database/krillionQueries';
+import { getRngdleRollsForDate, getRngdleTotals } from '../database/rngdleQueries';
+import { RNGDLE_TIMEZONE } from './rngdle';
 import { diveNumberForDate, getCurrentDiveNumber, KRILLION_TIMEZONE } from './krillion';
 import { ensureChallengeSyncedForDate, syncMissingChallenges } from './challengeSync';
 import { isLlmPlayerConfigured, runLlmDailyChallenge } from './llmPlayer';
 import { createDailySummaryEmbed, createWeeklySummaryEmbed } from '../utils/embeds';
 import { createKrillionDailyEmbed, createKrillionWeeklyEmbed } from '../utils/krillionEmbeds';
+import { createRngdleDailyEmbed, createRngdleWeeklyEmbed } from '../utils/rngdleEmbeds';
 import { getLastWeekDateRange, getTodayDate, getYesterdayDate } from '../utils/dates';
 
 export { getLastWeekDateRange, getYesterdayDate };
@@ -186,7 +189,7 @@ export async function postKrillionDailySummary(client: Client): Promise<void> {
         console.log(`No Krillion scores for dive #${closedDive}, skipping summary`);
         return;
     }
-    await postKrillionEmbed(client, createKrillionDailyEmbed(closedDive, scores));
+    await postEmbed(client, 'Krillion daily', createKrillionDailyEmbed(closedDive, scores));
 }
 
 export async function postKrillionWeeklySummary(client: Client): Promise<void> {
@@ -196,10 +199,37 @@ export async function postKrillionWeeklySummary(client: Client): Promise<void> {
         console.log('No Krillion scores last week, skipping summary');
         return;
     }
-    await postKrillionEmbed(client, createKrillionWeeklyEmbed(startDate, endDate, players));
+    await postEmbed(client, 'Krillion weekly', createKrillionWeeklyEmbed(startDate, endDate, players));
 }
 
-async function postKrillionEmbed(client: Client, embed: EmbedBuilder): Promise<void> {
+/** RNGdle recaps run when the daily roll resets (midnight UTC). */
+export function startRngdleSchedulers(client: Client): void {
+    console.log(`RNGdle recaps scheduled for 0:00 (Mondays also 0:05 weekly) ${RNGDLE_TIMEZONE}`);
+    cron.schedule('0 0 * * *', () => postRngdleDailySummary(client), { timezone: RNGDLE_TIMEZONE });
+    cron.schedule('5 0 * * 1', () => postRngdleWeeklySummary(client), { timezone: RNGDLE_TIMEZONE });
+}
+
+export async function postRngdleDailySummary(client: Client): Promise<void> {
+    const yesterday = getYesterdayDate(RNGDLE_TIMEZONE);
+    const rolls = getRngdleRollsForDate(yesterday);
+    if (rolls.length === 0) {
+        console.log(`No RNGdle rolls for ${yesterday}, skipping summary`);
+        return;
+    }
+    await postEmbed(client, 'RNGdle daily', createRngdleDailyEmbed(yesterday, rolls));
+}
+
+export async function postRngdleWeeklySummary(client: Client): Promise<void> {
+    const { startDate, endDate } = getLastWeekDateRange(RNGDLE_TIMEZONE);
+    const players = getRngdleTotals(startDate, endDate);
+    if (players.length === 0) {
+        console.log('No RNGdle rolls last week, skipping summary');
+        return;
+    }
+    await postEmbed(client, 'RNGdle weekly', createRngdleWeeklyEmbed(startDate, endDate, players));
+}
+
+async function postEmbed(client: Client, name: string, embed: EmbedBuilder): Promise<void> {
     try {
         const channel = await client.channels.fetch(config.discord.summaryChannelId);
         if (!channel || !(channel instanceof TextChannel)) {
@@ -207,8 +237,8 @@ async function postKrillionEmbed(client: Client, embed: EmbedBuilder): Promise<v
             return;
         }
         await channel.send({ embeds: [embed] });
-        console.log('Krillion summary posted');
+        console.log(`${name} summary posted`);
     } catch (error) {
-        console.error('Failed to post Krillion summary:', error);
+        console.error(`Failed to post ${name} summary:`, error);
     }
 }

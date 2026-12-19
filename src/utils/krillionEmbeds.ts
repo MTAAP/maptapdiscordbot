@@ -1,23 +1,12 @@
 import { EmbedBuilder } from 'discord.js';
 import type { KrillionPlayerAverage, KrillionScore, KrillionUserStats } from '../database/krillionQueries';
 import { dateForDiveNumber, KRILLION_TIERS } from '../services/krillion';
-import { chunkEntriesForFields, formatAverage, formatDate, formatNumber } from './embeds';
+import { addRanking, formatAverage, formatDate, formatNumber, rank } from './embeds';
 
 const KRILLION_COLOR = 0xff6f4e;
-const MEDALS = ['🥇', '🥈', '🥉'];
-
-function rank(index: number): string {
-    return MEDALS[index] ?? `**${index + 1}.**`;
-}
 
 function formatDive(diveNumber: number): string {
     return `#${diveNumber}, ${formatDate(dateForDiveNumber(diveNumber))}`;
-}
-
-function addRanking(embed: EmbedBuilder, title: string, entries: string[]): void {
-    chunkEntriesForFields(entries, { maxFields: 18, overflowLabel: 'player' }).forEach((value, i) => {
-        embed.addFields({ name: i === 0 ? title : '\u200b', value });
-    });
 }
 
 function formatAverageEntry(player: KrillionPlayerAverage, index: number): string {

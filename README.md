@@ -1,6 +1,6 @@
-# Mappy: MapTap and Krillion Discord Score Tracker
+# Mappy: Daily Game Score Tracker for Discord
 
-A Discord bot that tracks [MapTap](https://maptap.gg) and [Krillion](https://krillion.io) scores, posts daily and weekly summaries, and maintains server leaderboards.
+A Discord bot that tracks [MapTap](https://maptap.gg), [Krillion](https://krillion.io) and [RNGdle](https://rngdle.com) scores, posts daily and weekly summaries, and maintains server leaderboards.
 
 ## Features
 
@@ -10,6 +10,7 @@ A Discord bot that tracks [MapTap](https://maptap.gg) and [Krillion](https://kri
 - **Daily `local-smart` Challenger**: Optional headless Chromium player that navigates `maptap.gg/?letmeplay=1` using only screenshots and keyboard controls (`WASD`, `QE`, `Shift`, `Space`), shows a spoiler-free daytime benchmark, and attaches an animated replay GIF to the `SUMMARY_HOUR:00` recap on days with recorded games (or on demand via `/maptap llm`)
 - **All-Time Leaderboards**: Best averages, highest scores, worst scores, per-round breakdowns, and biggest daily deltas
 - **Krillion**: Records daily dive shares from the same channel, with separate leaderboards and recaps posted when a dive closes at midnight New York time
+- **RNGdle**: Records daily rolls from the same channel, ranks players by entropy points (EP), and posts recaps at midnight UTC, when the roll resets
 - **Record Tracking**: Announces when all-time high scores are broken
 
 ## Commands
@@ -26,11 +27,15 @@ A Discord bot that tracks [MapTap](https://maptap.gg) and [Krillion](https://kri
 - `/maptap passport [@user]`: Show a user's strongest subregions, blind spots, and best countries
 - `/maptap llm [date]`: Show human vs. `local-smart` head-to-head records and today's spoiler-free `Round 1` to `Round 5` breakdown, or reveal a completed past date's round locations, monologues, and replay GIF
 - `/maptap delta`: Show biggest deltas (score vs daily average)
-- `/maptap import`: Backfill historical scores for both games from channel history since 2024-01-01 (Administrator only)
+- `/maptap import`: Backfill historical scores for all games from channel history since 2024-01-01 (Administrator only)
 - `/krillion daily`: Show standings for the current dive
 - `/krillion weekly`: Show the current Monday-to-Sunday standings
 - `/krillion leaderboard`: Show the deepest dives and all players ranked by average score
 - `/krillion stats [@user]`: Show averages, best and worst dives, and answers per tier (defaults to you)
+- `/rngdle daily`: Show today's rolls
+- `/rngdle weekly`: Show the current Monday-to-Sunday standings by total EP
+- `/rngdle leaderboard`: Show the luckiest rolls and all players ranked by total EP
+- `/rngdle stats [@user]`: Show total and average EP with best and worst rolls (defaults to you)
 
 ## Setup
 
@@ -104,7 +109,7 @@ GitHub Actions configuration:
 - Variables: `DEPLOY_ENABLED` (`true`), `IMAGE_NAME` (`ghcr.io/mtaap/maptapdiscordbot`), `RUNNER` (`ubuntu-latest`)
 - Secret: `COOLIFY_WEBHOOK_SECRET` (backed up in Infisical EU project `maptapdiscordbot`, environment `prod`, folder `/ci`)
 
-Runtime configuration is synced by Coolify from Infisical EU (`maptapdiscordbot`, environment `prod`, folder `/app`), and SQLite persists on `/data` (`DATABASE_PATH=/data/maptap.db`). On first boot the bot registers guild slash commands, backfills channel history since 2024-01-01, seeds the baseline high-score record, and marks `meta.initial_backfill_complete`. Krillion history has its own marker, `meta.krillion_backfill_complete`, and is backfilled from dive #1 (2026-07-16). Daily hot SQLite backups run on `free-fsn1-01` via `maptap-sqlite-backup.timer` (`/var/backups/maptap`, 14-day retention) alongside Hetzner's nightly VM snapshot.
+Runtime configuration is synced by Coolify from Infisical EU (`maptapdiscordbot`, environment `prod`, folder `/app`), and SQLite persists on `/data` (`DATABASE_PATH=/data/maptap.db`). On first boot the bot registers guild slash commands, backfills channel history since 2024-01-01, seeds the baseline high-score record, and marks `meta.initial_backfill_complete`. Krillion and RNGdle have their own markers (`meta.krillion_backfill_complete`, `meta.rngdle_backfill_complete`) and are backfilled from 2026-07-16 and 2025-10-22. Daily hot SQLite backups run on `free-fsn1-01` via `maptap-sqlite-backup.timer` (`/var/backups/maptap`, 14-day retention) alongside Hetzner's nightly VM snapshot.
 
 ## Score Format
 
@@ -132,6 +137,8 @@ Krillion #157 🦐
 
 The bot derives the date from the dive number, checks that the seven tiers add up to the score, and reacts with 🦐. Archive (`⟲`), Unlimited and pack (`∞`), and Shuffle shares are ignored.
 
+RNGdle shares start with `RNGdle 🎲 535579` and contain a rarity line and an EP line (`8,491 EP`, or `8.491 EP` from the German site). They carry no date, so a roll counts for the UTC day it was posted, and the same roll shared again later is ignored. The bot reacts with 🎲.
+
 ## Database
 
 SQLite database stored at `DATABASE_PATH` (`./maptap.db` locally, `/data/maptap.db` in Docker):
@@ -140,7 +147,8 @@ SQLite database stored at `DATABASE_PATH` (`./maptap.db` locally, `/data/maptap.
 - `daily_challenges`: Synced 5-round daily challenge locations and ISO/UN M49 geography tags
 - `llm_daily_runs`: Separate `local-smart` daily runs, round monologues, token counts, and replay GIF paths (`replays/<YYYY-MM-DD>.gif`, pruned past 30 days on each daily run)
 - `krillion_scores`: Krillion daily dive scores, one per user and dive
-- `meta`: Operational state markers (`initial_backfill_complete`, `krillion_backfill_complete`)
+- `rngdle_rolls`: RNGdle rolls, one per user and UTC day
+- `meta`: Operational state markers (`initial_backfill_complete`, `krillion_backfill_complete`, `rngdle_backfill_complete`)
 
 ## License
 

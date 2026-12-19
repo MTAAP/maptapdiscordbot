@@ -124,7 +124,7 @@ test('records both games from one message', async () => {
 test('/krillion commands and recaps render stored scores', async t => {
     reset();
     t.mock.timers.enable({ apis: ['Date'], now: POSTED_AT });
-    assert.deepEqual(getCommandData().map(c => c.name), ['maptap', 'krillion']);
+    assert.deepEqual(getCommandData().map(c => c.name), ['maptap', 'krillion', 'rngdle']);
     assert.match(await runCommand('daily'), /No dives recorded yet/);
     assert.match(await runCommand('stats'), /No Krillion dives recorded yet/);
 
@@ -167,7 +167,7 @@ test('startup backfills Krillion once on a database whose MapTap history is alre
     channel.messages = {
         fetch: async () => {
             fetches++;
-            const beforeLaunch = new Date('2026-07-01T12:00:00Z');
+            const beforeLaunch = new Date('2025-10-01T12:00:00Z');
             return new Collection([
                 ['k1', fakeMessage('k1', 'peekaboo', SHARE_290, [])],
                 ['ancient', fakeMessage('ancient', 'old', 'hello', [], beforeLaunch)],
@@ -178,8 +178,9 @@ test('startup backfills Krillion once on a database whose MapTap history is alre
 
     await channelImport.backfillMissingHistory(client);
     assert.equal(fetches, 1);
+    assert.equal(channelImport.areRecordAnnouncementsReady('rngdle'), true);
     assert.equal(krillionQueries.getKrillionScoresForDive(157).length, 1);
-    assert.equal(channelImport.areKrillionAnnouncementsReady(), true);
+    assert.equal(channelImport.areRecordAnnouncementsReady('krillion'), true);
 
     await channelImport.backfillMissingHistory(client);
     assert.equal(fetches, 1);

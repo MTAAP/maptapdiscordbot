@@ -99,6 +99,23 @@ export function initializeDatabase(): void {
         );
 
         CREATE INDEX IF NOT EXISTS idx_krillion_scores_dive ON krillion_scores(dive_number);
+
+        -- UNIQUE(user_id, roll) drops a roll that is shared again on a later day
+        CREATE TABLE IF NOT EXISTS rngdle_rolls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            username TEXT NOT NULL,
+            game_date TEXT NOT NULL,
+            roll INTEGER NOT NULL,
+            ep INTEGER NOT NULL,
+            rarity TEXT NOT NULL,
+            message_id TEXT UNIQUE NOT NULL,
+            recorded_at TEXT NOT NULL,
+            UNIQUE(user_id, game_date),
+            UNIQUE(user_id, roll)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_rngdle_rolls_date ON rngdle_rolls(game_date);
     `);
 }
 
