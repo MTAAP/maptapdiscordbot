@@ -182,6 +182,16 @@ function buildSpoilerFreeLlmTeaser(
     return `${header}${compactRounds}\n_Locations, monologues & replay GIF unlock at midnight._`;
 }
 
+export function rank(index: number): string {
+    return ['🥇', '🥈', '🥉'][index] ?? `**${index + 1}.**`;
+}
+
+export function addRanking(embed: EmbedBuilder, title: string, entries: string[]): void {
+    chunkEntriesForFields(entries, { maxFields: 18, overflowLabel: 'player' }).forEach((value, i) => {
+        embed.addFields({ name: i === 0 ? title : '\u200b', value });
+    });
+}
+
 export function createDailySummaryEmbed(
     date: string,
     stats: DailyStats,

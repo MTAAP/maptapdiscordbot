@@ -10,12 +10,25 @@ import {
     setMetaValue,
 } from '../database/queries';
 import { insertKrillionScores, type KrillionScoreInput } from '../database/krillionQueries';
+import { insertRngdleRolls, type RngdleRollInput } from '../database/rngdleQueries';
 import { KRILLION_EPOCH_MS, parseKrillionMessage } from './krillion';
+import { parseRngdleMessage, RNGDLE_EPOCH_MS } from './rngdle';
 import { normalizeGameDate, parseMapTapMessage } from './scoreParser';
 
 export const DEFAULT_IMPORT_CUTOFF_MS = Date.UTC(2024, 0, 1);
-const INITIAL_BACKFILL_META_KEY = 'initial_backfill_complete';
-const KRILLION_BACKFILL_META_KEY = 'krillion_backfill_complete';
+
+export type Game = 'maptap' | 'krillion' | 'rngdle';
+
+const BACKFILLS: Record<Game, { metaKey: string; cutoffMs: number }> = {
+    maptap: { metaKey: 'initial_backfill_complete', cutoffMs: DEFAULT_IMPORT_CUTOFF_MS },
+    krillion: { metaKey: 'krillion_backfill_complete', cutoffMs: KRILLION_EPOCH_MS },
+    rngdle: { metaKey: 'rngdle_backfill_complete', cutoffMs: RNGDLE_EPOCH_MS },
+};
+const GAMES = Object.keys(BACKFILLS) as Game[];
+
+function isBackfilled(game: Game): boolean {
+    return getMetaValue(BACKFILLS[game].metaKey) === '1';
+}
 
 let activeImport = false;
 let initialBackfillRunning = false;
@@ -35,12 +48,8 @@ export function isInitialBackfillRunning(): boolean {
     return initialBackfillRunning;
 }
 
-export function areRecordAnnouncementsReady(): boolean {
-    return !initialBackfillRunning && getMetaValue(INITIAL_BACKFILL_META_KEY) === '1';
-}
-
-export function areKrillionAnnouncementsReady(): boolean {
-    return !initialBackfillRunning && getMetaValue(KRILLION_BACKFILL_META_KEY) === '1';
+export function areRecordAnnouncementsReady(game: Game): boolean {
+    return !initialBackfillRunning && isBackfilled(game);
 }
 
 export interface ChannelImportResult {
@@ -70,7 +79,7 @@ export async function importChannelHistory(
         }
 
         const cutoffMs = options.stopBeforeTimestampMs ?? DEFAULT_IMPORT_CUTOFF_MS;
-        let krillionImported = 0;
+        const importedByGame: Record<Game, number> = { maptap: 0, krillion: 0, rngdle: 0 };
         let imported = 0;
         let skipped = 0;
         let totalProcessed = 0;
@@ -94,6 +103,7 @@ export async function importChannelHistory(
             let reachedCutoff = false;
             const pageRows: ScoreBatchInput[] = [];
             const krillionRows: KrillionScoreInput[] = [];
+            const rngdleRows: RngdleRollInput[] = [];
 
             for (const message of messages.values()) {
                 if (message.createdTimestamp < cutoffMs) {
@@ -104,15 +114,15 @@ export async function importChannelHistory(
                 totalProcessed++;
                 if (message.author.bot) continue;
 
+                const source = {
+                    userId: message.author.id,
+                    username: message.author.username,
+                    messageId: message.id,
+                };
                 const krillion = parseKrillionMessage(message.content, message.createdAt);
-                if (krillion) {
-                    krillionRows.push({
-                        userId: message.author.id,
-                        username: message.author.username,
-                        messageId: message.id,
-                        ...krillion,
-                    });
-                }
+                if (krillion) krillionRows.push({ ...source, ...krillion });
+                const rngdle = parseRngdleMessage(message.content, message.createdAt);
+                if (rngdle) rngdleRows.push({ ...source, ...rngdle });
 
                 const parsed = parseMapTapMessage(message.content);
                 if (!parsed) continue;
@@ -121,25 +131,23 @@ export async function importChannelHistory(
                 if (!normalizedDate) continue;
 
                 pageRows.push({
-                    userId: message.author.id,
-                    username: message.author.username,
+                    ...source,
                     score: parsed.finalScore,
                     roundScores: parsed.roundScores,
                     gameDate: normalizedDate,
-                    messageId: message.id,
                 });
             }
 
-            if (pageRows.length > 0) {
-                const batchResult = insertScoresBatch(pageRows);
-                imported += batchResult.imported;
-                skipped += batchResult.skipped;
+            const results = {
+                maptap: insertScoresBatch(pageRows),
+                krillion: insertKrillionScores(krillionRows),
+                rngdle: insertRngdleRolls(rngdleRows),
+            };
+            for (const game of GAMES) {
+                importedByGame[game] += results[game].imported;
+                imported += results[game].imported;
+                skipped += results[game].skipped;
             }
-
-            const krillionResult = insertKrillionScores(krillionRows);
-            krillionImported += krillionResult.imported;
-            imported += krillionResult.imported;
-            skipped += krillionResult.skipped;
 
             if (reachedCutoff) {
                 break;
@@ -155,16 +163,15 @@ export async function importChannelHistory(
             await new Promise(resolve => setTimeout(resolve, 100));
         }
 
-        if (cutoffMs <= DEFAULT_IMPORT_CUTOFF_MS) {
-            setMetaValue(INITIAL_BACKFILL_META_KEY, '1');
-        }
-        if (cutoffMs <= KRILLION_EPOCH_MS) {
-            setMetaValue(KRILLION_BACKFILL_META_KEY, '1');
+        for (const game of GAMES) {
+            if (cutoffMs <= BACKFILLS[game].cutoffMs) {
+                setMetaValue(BACKFILLS[game].metaKey, '1');
+            }
         }
         ensureBaselineTopRecord();
         checkpointDatabase();
         console.log(
-            `Imported history from #${channel.name}: maptap=${imported - krillionImported} krillion=${krillionImported}`
+            `Imported history from #${channel.name}: ${GAMES.map(game => `${game}=${importedByGame[game]}`).join(' ')}`
         );
 
         return { totalProcessed, imported, skipped };
@@ -174,20 +181,19 @@ export async function importChannelHistory(
 }
 
 export async function backfillMissingHistory(client: Client): Promise<void> {
-    const needsMapTap = getScoreCount() === 0 || getMetaValue(INITIAL_BACKFILL_META_KEY) !== '1';
-    const needsKrillion = getMetaValue(KRILLION_BACKFILL_META_KEY) !== '1';
-    if (!needsMapTap && !needsKrillion) {
+    const missing = GAMES.filter(game => !isBackfilled(game) || (game === 'maptap' && getScoreCount() === 0));
+    if (missing.length === 0) {
         ensureBaselineTopRecord();
         console.log('History backfill already complete; skipping.');
         return;
     }
 
-    console.log(`Starting channel history backfill (maptap=${needsMapTap}, krillion=${needsKrillion})...`);
+    console.log(`Starting channel history backfill for ${missing.join(', ')}...`);
 
     initialBackfillRunning = true;
     try {
         const result = await importChannelHistory(client, {
-            stopBeforeTimestampMs: needsMapTap ? DEFAULT_IMPORT_CUTOFF_MS : KRILLION_EPOCH_MS,
+            stopBeforeTimestampMs: Math.min(...missing.map(game => BACKFILLS[game].cutoffMs)),
             onProgress: ({ totalProcessed, imported }) => {
                 console.log(`Backfill progress: scanned=${totalProcessed} imported=${imported}`);
             },

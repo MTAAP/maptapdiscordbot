@@ -445,7 +445,7 @@ test('F14: importChannelHistory enforces single-flight lock, uses cache:false, a
     await channelImportMod.backfillMissingHistory({
         channels: { fetch: async () => partialChannel },
     });
-    assert.equal(channelImportMod.areRecordAnnouncementsReady(), false);
+    assert.equal(channelImportMod.areRecordAnnouncementsReady('maptap'), false);
 
     let prematureAnnouncements = 0;
     await messageCreateMod.handleMessage({

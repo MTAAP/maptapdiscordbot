@@ -9,6 +9,7 @@ import { shutdownLlmPlayer } from './services/llmPlayer';
 import {
     startDailyScheduler,
     startKrillionSchedulers,
+    startRngdleSchedulers,
     startLlmPlayerScheduler,
     startWeeklyScheduler,
 } from './services/scheduler';
@@ -20,7 +21,7 @@ function writeHeartbeat(): void {
 }
 
 async function main(): Promise<void> {
-    console.log('Starting Mappy - MapTap and Krillion Score Tracker');
+    console.log('Starting Mappy - MapTap, Krillion and RNGdle Score Tracker');
 
     initializeDatabase();
     await syncGuildCommands();
@@ -49,6 +50,7 @@ async function main(): Promise<void> {
     startDailyScheduler(client);
     startWeeklyScheduler(client);
     startKrillionSchedulers(client);
+    startRngdleSchedulers(client);
     startLlmPlayerScheduler();
 
     let shuttingDown = false;

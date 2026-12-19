@@ -3,9 +3,46 @@ import { config } from '../../config';
 import { parseMapTapMessage, normalizeGameDate } from '../../services/scoreParser';
 import { insertScore, getCurrentTopScore, insertRecord } from '../../database/queries';
 import { getKrillionTopScores, insertKrillionScores } from '../../database/krillionQueries';
-import { areKrillionAnnouncementsReady, areRecordAnnouncementsReady } from '../../services/channelImport';
+import { getRngdleTopRolls, insertRngdleRolls } from '../../database/rngdleQueries';
+import { areRecordAnnouncementsReady } from '../../services/channelImport';
 import { parseKrillionMessage } from '../../services/krillion';
+import { parseRngdleMessage } from '../../services/rngdle';
+import { formatNumber } from '../../utils/embeds';
 import { ensureChallengeSyncedForDate } from '../../services/challengeSync';
+
+// Mentions are restricted so usernames cannot trigger @everyone or role pings
+async function announceRecord(message: Message, text: string): Promise<void> {
+    await (message.channel as TextChannel)
+        .send({ content: text, allowedMentions: { users: [message.author.id], parse: [] } })
+        .catch(sendErr => {
+            console.error('Failed to send record announcement:', sendErr);
+        });
+}
+
+async function acknowledge(message: Message, emoji: string): Promise<void> {
+    await message.react(emoji).catch(reactErr => {
+        console.warn('Failed to react to score message:', reactErr);
+    });
+}
+
+async function recordRngdleRoll(message: Message): Promise<void> {
+    const parsed = parseRngdleMessage(message.content ?? '', message.createdAt);
+    if (!parsed) return;
+
+    const [previousBest] = getRngdleTopRolls(1);
+    const { imported } = insertRngdleRolls([
+        { userId: message.author.id, username: message.author.username, messageId: message.id, ...parsed },
+    ]);
+    if (imported === 0) return;
+
+    if (areRecordAnnouncementsReady('rngdle') && previousBest && parsed.ep > previousBest.ep) {
+        await announceRecord(
+            message,
+            `🎲 **NEW RNGDLE RECORD!** <@${message.author.id}> just rolled an all-time high of **${formatNumber(parsed.ep)} EP**! (previous: ${formatNumber(previousBest.ep)} EP by ${previousBest.username})`
+        );
+    }
+    await acknowledge(message, '🎲');
+}
 
 async function recordKrillionScore(message: Message): Promise<void> {
     const parsed = parseKrillionMessage(message.content ?? '', message.createdAt);
@@ -17,20 +54,13 @@ async function recordKrillionScore(message: Message): Promise<void> {
     ]);
     if (imported === 0) return;
 
-    if (areKrillionAnnouncementsReady() && previousBest && parsed.score > previousBest.score) {
-        await (message.channel as TextChannel)
-            .send({
-                content: `🦐 **NEW KRILLION RECORD!** <@${message.author.id}> just set a new all-time high score of **${parsed.score}** points! (previous: ${previousBest.score} by ${previousBest.username})`,
-                allowedMentions: { users: [message.author.id], parse: [] },
-            })
-            .catch(sendErr => {
-                console.error('Failed to send Krillion record announcement:', sendErr);
-            });
+    if (areRecordAnnouncementsReady('krillion') && previousBest && parsed.score > previousBest.score) {
+        await announceRecord(
+            message,
+            `🦐 **NEW KRILLION RECORD!** <@${message.author.id}> just set a new all-time high score of **${parsed.score}** points! (previous: ${previousBest.score} by ${previousBest.username})`
+        );
     }
-
-    await message.react('🦐').catch(reactErr => {
-        console.warn('Failed to react to Krillion message:', reactErr);
-    });
+    await acknowledge(message, '🦐');
 }
 
 export async function handleMessage(message: Message): Promise<void> {
@@ -42,6 +72,7 @@ export async function handleMessage(message: Message): Promise<void> {
         if (message.channelId !== config.discord.channelId) return;
 
         await recordKrillionScore(message);
+        await recordRngdleRoll(message);
 
         // Try to parse as MapTap score
         const parsed = parseMapTapMessage(message.content ?? '');
@@ -74,7 +105,7 @@ export async function handleMessage(message: Message): Promise<void> {
         });
 
         // Check if this is a new record (only after initial backfill has completed cleanly)
-        if (areRecordAnnouncementsReady() && (!currentRecord || parsed.finalScore > currentRecord.score)) {
+        if (areRecordAnnouncementsReady('maptap') && (!currentRecord || parsed.finalScore > currentRecord.score)) {
             insertRecord(
                 'top_score',
                 message.author.id,
@@ -86,25 +117,17 @@ export async function handleMessage(message: Message): Promise<void> {
                 normalizedDate
             );
 
-            // Announce new record with restricted mentions so usernames cannot trigger @everyone or role pings
-            const channel = message.channel as TextChannel;
             const previousText = currentRecord
                 ? ` (previous: ${currentRecord.score} by ${currentRecord.username})`
                 : '';
-            await channel
-                .send({
-                    content: `🎉 **NEW RECORD!** <@${message.author.id}> just set a new all-time high score of **${parsed.finalScore}** points!${previousText}`,
-                    allowedMentions: { users: [message.author.id], parse: [] },
-                })
-                .catch(sendErr => {
-                    console.error('Failed to send new record announcement:', sendErr);
-                });
+            await announceRecord(
+                message,
+                `🎉 **NEW RECORD!** <@${message.author.id}> just set a new all-time high score of **${parsed.finalScore}** points!${previousText}`
+            );
         }
 
         // React to acknowledge the score was recorded
-        await message.react('✅').catch(reactErr => {
-            console.warn('Failed to react to score message:', reactErr);
-        });
+        await acknowledge(message, '✅');
     } catch (error) {
         console.error('Unhandled error in handleMessage:', error);
     }
